@@ -1,0 +1,8 @@
+#!name=京东商品抓包 v2 测试版
+#!desc=独立于山姆；固定银行尽力并发协议；只保存商品字段
+#!openUrl=https://jd-products.invalid/report
+#[rewrite_local]
+^https:\/\/jd-products\.invalid\/(?:start|report|finish|export|export-current\.csv|export-last\.csv|export-history\.csv)(?:\?|$) url script-echo-response https://raw.githubusercontent.com/halgfdc/g3zhwv58pbh8/jd-qx-v2-test/jd-products-report.js
+^https:\/\/api\.m\.jd\.com\/(?:client\.action|api)(?:\?|$) url script-response-body https://raw.githubusercontent.com/halgfdc/g3zhwv58pbh8/jd-qx-v2-test/jd-products-capture.js
+#[mitm]
+hostname=api.m.jd.com
