@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#f7f7f8">
+  <title>京东商品采集</title>
+  <style>
+    :root{--bg:#f7f7f8;--surface:#fff;--ink:#17181a;--muted:#767a82;--line:#e7e8eb;--red:#e1251b;--red-dark:#bf1710;--shadow:0 18px 50px rgba(23,24,26,.08)}
+    *{box-sizing:border-box}
+    html{background:var(--bg)}
+    body{margin:0;min-height:100vh;color:var(--ink);background:var(--bg);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans CJK SC",sans-serif}
+    main{width:min(100% - 28px,560px);margin:0 auto;padding:max(28px,env(safe-area-inset-top)) 0 max(34px,env(safe-area-inset-bottom))}
+    header{padding:12px 4px 28px}
+    .eyebrow{margin:0 0 12px;color:var(--red);font-size:13px;font-weight:750;letter-spacing:.12em}
+    h1{margin:0;font-size:clamp(34px,10vw,54px);line-height:1.05;letter-spacing:-.045em}
+    .lead{margin:16px 0 0;max-width:32em;color:var(--muted);font-size:16px;line-height:1.7}
+    .panel{background:var(--surface);border:1px solid var(--line);border-radius:24px;padding:20px;box-shadow:var(--shadow)}
+    .status{display:flex;align-items:center;gap:10px;margin-bottom:18px;color:#3f434a;font-size:14px}
+    .dot{width:9px;height:9px;border-radius:50%;background:#20a65a;box-shadow:0 0 0 5px rgba(32,166,90,.1)}
+    .primary,.secondary{display:flex;align-items:center;justify-content:center;min-height:56px;border-radius:15px;text-decoration:none;font-size:17px;font-weight:760;transition:transform .14s ease,background .14s ease}
+    .primary{background:var(--red);color:#fff;box-shadow:0 10px 24px rgba(225,37,27,.22)}
+    .primary:active{transform:scale(.985);background:var(--red-dark)}
+    .secondary{margin-top:10px;border:1px solid var(--line);color:var(--ink);background:#fafafa}
+    .secondary:active{transform:scale(.985);background:#f0f1f3}
+    .steps{margin:22px 0 0;padding:0;list-style:none;counter-reset:step}
+    .steps li{counter-increment:step;display:grid;grid-template-columns:34px 1fr;gap:12px;align-items:start;padding:15px 2px;border-top:1px solid var(--line);color:#484c53;line-height:1.55}
+    .steps li:before{content:counter(step);display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#f1f2f4;color:#555a62;font-size:13px;font-weight:750}
+    .note{margin:18px 4px 0;color:var(--muted);font-size:13px;line-height:1.65}
+    .note strong{color:#454950}
+    @media(prefers-reduced-motion:reduce){.primary,.secondary{transition:none}}
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">QUANTUMULT X · 京东</p>
+      <h1>开始商品采集</h1>
+      <p class="lead">这是京东独立操作页。点击开始后会跳转到 Quantumult X，本页不会读取账号、Cookie 或商品数据。</p>
+    </header>
+
+    <section class="panel" aria-label="京东采集操作">
+      <div class="status"><span class="dot" aria-hidden="true"></span><span>操作入口已就绪</span></div>
+      <a class="primary" href="https://jd-products.invalid/start">开始新一轮</a>
+      <a class="secondary" href="https://jd-products.invalid/report">查看采集报告</a>
+      <ol class="steps">
+        <li>先在 Quantumult X 中启用京东抓包资源。</li>
+        <li>点击“开始新一轮”，然后打开京东 App 浏览商品。</li>
+        <li>完成后回到本页，打开报告查看或导出 CSV。</li>
+      </ol>
+    </section>
+
+    <p class="note"><strong>提示：</strong>如果按钮打开后显示无法连接，说明京东 Quantumult X 测试资源尚未安装或未启用；网站本身不会代替抓包脚本。</p>
+  </main>
+</body>
+</html>
