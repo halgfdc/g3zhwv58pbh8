@@ -23,7 +23,7 @@
   var SENSITIVE_FAMILY = /(?:account|user|member|profile|buyer|recipient|contact|phone|email|invoice|payment|order|coupon|address|logistics|location|device|cookie|token|session|metadata|analytics|tracking|trace|advert|promotion|marketing)/i;
   var PRODUCT_ENTITY = /^(?:product|ware|sku|goods?|item|recommend(?:ation)?|searchItem)$/i;
   var NON_PRODUCT_ENTITY_FAMILY = /(?:account|user|member|profile|buyer|recipient|contact|phone|email|invoice|payment|order|coupon|address|logistics|location|device|cookie|token|session|metadata|analytics|tracking|trace|advert|promotion|marketing)/i;
-  var NESTED_PRODUCT_INFO = /^(?:shop|shopInfo|goodShop|vendor|vender|image|imageInfo|picture|priceInfo)$/i;
+  var NESTED_PRODUCT_INFO = /^(?:shop|shopInfo|goodShop|vendor|vender|image|imageInfo|wareImage|picture|priceInfo)$/i;
   var CONTROL_KEYS = ['version', 'phase', 'generation', 'roundId', 'bank', 'operationId', 'startedAt', 'closingAt', 'committedAt', 'commitId'];
   var EVENT_KEYS = ['version', 'generation', 'roundId', 'bank', 'captureId', 'observedAt', 'sessionIndex', 'payloadFingerprint', 'nonce', 'chunkIndex', 'chunkCount', 'pageNum', 'source', 'products'];
   var EVENT_PRODUCT_KEYS = ['id', 'name', 'spec', 'priceFen', 'shopName', 'imageUrl', 'source'];
@@ -115,6 +115,33 @@
     return 0;
   }
 
+  function strictFloorPriceFen(value, depth) {
+    depth = Number(depth || 0);
+    if (depth > 2 || value == null || value === '') return 0;
+    if (typeof value === 'number') {
+      if (!isFinite(value) || value <= 0) return 0;
+      var scaled = value * 100;
+      var tolerance = Math.max(1e-7, (Number.EPSILON || 2.220446049250313e-16) * Math.abs(scaled) * 2);
+      return scaled <= 999999999999 && Math.abs(scaled - Math.round(scaled)) <= tolerance ? Math.round(scaled) : 0;
+    }
+    if (typeof value === 'string') {
+      var text = String(value).trim();
+      if (!/^[￥¥]?\s*(?:\d{1,3}(?:[,，]\d{3})+|\d+)(?:\.\d{1,2})?$/.test(text)) return 0;
+      var number = Number(text.replace(/[￥¥,，\s]/g, ''));
+      var fen = number * 100;
+      return isFinite(fen) && fen > 0 && fen <= 999999999999 ? Math.round(fen) : 0;
+    }
+    if (typeof value === 'object' && !Array.isArray(value)) {
+      var keys = ['value', 'p', 'price', 'jdPrice'];
+      for (var i = 0; i < keys.length; i += 1) {
+        if (!own(value, keys[i])) continue;
+        var nested = strictFloorPriceFen(value[keys[i]], depth + 1);
+        if (nested) return nested;
+      }
+    }
+    return 0;
+  }
+
   function productPrice(item) {
     if (own(item, 'priceFen')) {
       var fen = Number(item.priceFen);
@@ -177,12 +204,10 @@
     };
   }
 
-  function queryParamValues(text) {
+  function parameterValues(text) {
     var result = {};
-    var query = String(text || '');
-    if (query.indexOf('?') >= 0) query = query.slice(query.indexOf('?') + 1);
-    if (query.indexOf('#') >= 0) query = query.slice(0, query.indexOf('#'));
-    var parts = query.split('&');
+    var valid = true;
+    var parts = String(text || '').split('&');
     for (var i = 0; i < parts.length; i += 1) {
       if (!parts[i]) continue;
       var separator = parts[i].indexOf('=');
@@ -192,22 +217,50 @@
       var value;
       try {
         key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
-        value = decodeURIComponent(rawValue.replace(/\+/g, ' '));
       } catch (_) {
         key = rawKey;
+        valid = false;
+      }
+      try {
+        value = decodeURIComponent(rawValue.replace(/\+/g, ' '));
+      } catch (_) {
         value = rawValue;
+        valid = false;
       }
       if (!Array.isArray(result[key])) result[key] = [];
       result[key].push(value);
     }
+    result.__valid = valid;
+    return result;
+  }
+
+  function queryParamValues(text) {
+    var query = String(text || '');
+    if (query.indexOf('#') >= 0) query = query.slice(0, query.indexOf('#'));
+    var marker = query.indexOf('?');
+    if (marker < 0) return { __valid: true };
+    return parameterValues(query.slice(marker + 1));
+  }
+
+  function formParamValues(text) {
+    return parameterValues(String(text || ''));
+  }
+
+  function lastParams(lists) {
+    var result = {};
+    Object.keys(lists).forEach(function (key) {
+      if (key === '__valid') return;
+      result[key] = lists[key][lists[key].length - 1];
+    });
     return result;
   }
 
   function queryParams(text) {
-    var lists = queryParamValues(text);
-    var result = {};
-    Object.keys(lists).forEach(function (key) { result[key] = lists[key][lists[key].length - 1]; });
-    return result;
+    return lastParams(queryParamValues(text));
+  }
+
+  function formParams(text) {
+    return lastParams(formParamValues(text));
   }
 
   function jsonObject(value) {
@@ -232,14 +285,16 @@
     for (var i = 0; i < text.length; i += 1) {
       var character = text.charAt(i);
       if (inString) {
-        if (escaped) { escaped = false; token += character; continue; }
+        if (escaped) { escaped = false; token += '\\' + character; continue; }
         if (character === '\\') { escaped = true; continue; }
         if (character === '"') {
           inString = false;
           if (depth === 1 && expectingKey) {
             var cursor = i + 1;
             while (/\s/.test(text.charAt(cursor))) cursor += 1;
-            if (text.charAt(cursor) === ':' && token === wanted) count += 1;
+            var decodedKey = '';
+            try { decodedKey = JSON.parse('"' + token + '"'); } catch (_) { decodedKey = ''; }
+            if (text.charAt(cursor) === ':' && decodedKey === wanted) count += 1;
           }
           token = '';
         } else token += character;
@@ -257,16 +312,26 @@
   function requestMetadata(request) {
     request = request || {};
     var url = String(request.url || '');
-    var hostMatch = url.match(/^https?:\/\/([^/?#]+)/i);
-    var host = hostMatch ? String(hostMatch[1] || '').toLowerCase().split(':')[0] : '';
-    var pathMatch = url.match(/^https?:\/\/[^/?#]+([^?#]*)/i);
-    var path = pathMatch ? String(pathMatch[1] || '') : '';
+    var urlHasControl = /[\u0000-\u001f\u007f]/.test(url);
+    var urlMatch = urlHasControl ? null : url.match(/^https:\/\/api\.m\.jd\.com(?::443)?(\/[^?#]*)?(?:[?#]|$)/i);
+    var host = urlMatch ? 'api.m.jd.com' : '';
+    var path = urlMatch ? String(urlMatch[1] || '/') : '';
     var queryLists = queryParamValues(url);
     var bodyText = String(request.body || '');
     var trimmedBody = bodyText.replace(/^\s+/, '');
     var bodyLooksJson = trimmedBody.charAt(0) === '{';
-    var formLists = bodyLooksJson ? {} : queryParamValues(bodyText);
-    var requestJson = bodyLooksJson ? jsonObject(bodyText) : {};
+    var jsonBodyValid = true;
+    var requestJson = {};
+    if (bodyLooksJson) {
+      try {
+        requestJson = JSON.parse(bodyText);
+        jsonBodyValid = Boolean(requestJson) && typeof requestJson === 'object' && !Array.isArray(requestJson);
+        if (!jsonBodyValid) requestJson = {};
+      } catch (_) {
+        jsonBodyValid = false;
+      }
+    }
+    var formLists = bodyLooksJson ? { __valid: true } : formParamValues(bodyText);
     var jsonCount = bodyLooksJson ? topLevelJsonKeyCount(bodyText, 'functionId') : 0;
     var occurrences = [];
     (queryLists.functionId || []).forEach(function (value) { occurrences.push(value); });
@@ -277,9 +342,9 @@
     }
     var functionId = occurrences.length === 1 ? normalizeText(occurrences[0], 80) : '';
     var allowedFunctions = /^(?:search|searchByKeyWord|searchWare|pc_search_searchWare|wareBusiness|getWareBusiness|lite_wareBusiness|pingou_item|shopProductList|storeSearch|categorySearch)$/i;
-    var accepted = host === 'api.m.jd.com' && (path === '/client.action' || path === '/api') && occurrences.length === 1 && Boolean(functionId) && allowedFunctions.test(functionId);
+    var accepted = host === 'api.m.jd.com' && (path === '/client.action' || path === '/api') && queryLists.__valid === true && formLists.__valid === true && jsonBodyValid && occurrences.length === 1 && Boolean(functionId) && allowedFunctions.test(functionId);
     var query = queryParams(url);
-    var form = bodyLooksJson ? {} : queryParams(bodyText);
+    var form = bodyLooksJson ? {} : formParams(bodyText);
     var businessBody = jsonObject(query.body || form.body || requestJson.body);
     var page = Number(firstValue(businessBody, PAGE_KEYS) || firstValue(requestJson, PAGE_KEYS) || query.page || form.page || 0);
     return {
@@ -290,10 +355,74 @@
     };
   }
 
+  function extractWareBusinessFloorProduct(payload) {
+    if (!payload || typeof payload !== 'object' || !Array.isArray(payload.floors)) return null;
+    var masterData = null;
+    var priceData = null;
+    for (var i = 0; i < payload.floors.length; i += 1) {
+      var floor = payload.floors[i];
+      if (!floor || typeof floor !== 'object' || !floor.data || typeof floor.data !== 'object') continue;
+      if (floor.mId === 'bpMasterdata') masterData = floor.data;
+      else if (floor.mId === 'bpJPrice') priceData = floor.data;
+    }
+    if (!masterData || !masterData.wareInfo || typeof masterData.wareInfo !== 'object') return null;
+    var wareInfo = masterData.wareInfo;
+    var id = normalizeText(firstValue(wareInfo, ID_KEYS), 24);
+    var name = normalizeText(firstValue(wareInfo, ['wname', 'wareName', 'skuName', 'wareTitle', 'name', 'title']), 300);
+    if (!/^\d{5,24}$/.test(id) || !name) return null;
+
+    var priceFen = 0;
+    var priceKeys = ['jprice', 'jdPrice', 'price'];
+    if (priceData && priceData.priceInfo && typeof priceData.priceInfo === 'object') {
+      for (var priceIndex = 0; priceIndex < priceKeys.length && !priceFen; priceIndex += 1) {
+        priceFen = strictFloorPriceFen(priceData.priceInfo[priceKeys[priceIndex]], 0);
+      }
+    }
+    if (!priceFen && masterData.priceInfo && typeof masterData.priceInfo === 'object') {
+      for (var fallbackIndex = 0; fallbackIndex < priceKeys.length && !priceFen; fallbackIndex += 1) {
+        priceFen = strictFloorPriceFen(masterData.priceInfo[priceKeys[fallbackIndex]], 0);
+      }
+    }
+
+    var shopName = '';
+    var shopInfo = masterData.shopInfo;
+    if (shopInfo && typeof shopInfo === 'object' && shopInfo.shop && typeof shopInfo.shop === 'object') {
+      shopName = normalizeText(firstValue(shopInfo.shop, ['shopName', 'goodShopName', 'venderName', 'vendorName', 'name', 'nameB']), 160);
+    }
+
+    var imageUrl = '';
+    if (Array.isArray(masterData.wareImage)) {
+      for (var imageIndex = 0; imageIndex < masterData.wareImage.length && !imageUrl; imageIndex += 1) {
+        var image = masterData.wareImage[imageIndex];
+        if (!image || typeof image !== 'object') continue;
+        var imageKeys = ['share', 'big', 'small', 'imageUrl', 'imageurl'];
+        for (var imageKeyIndex = 0; imageKeyIndex < imageKeys.length && !imageUrl; imageKeyIndex += 1) {
+          imageUrl = normalizeImage(image[imageKeys[imageKeyIndex]]);
+        }
+      }
+    }
+    return {
+      id: id,
+      name: name,
+      spec: normalizeText(firstValue(wareInfo, SPEC_KEYS), 200),
+      priceFen: priceFen,
+      shopName: shopName,
+      imageUrl: imageUrl,
+      source: '',
+    };
+  }
+
   function extractProducts(payload) {
     var map = {};
     var order = [];
+    var floorProduct = extractWareBusinessFloorProduct(payload);
     var pageNum = 0;
+    if (Array.isArray(payload && payload.floors)) {
+      if (!floorProduct) return { pageNum: pageNum, products: [] };
+      map[floorProduct.id] = floorProduct;
+      order.push(floorProduct.id);
+      return { pageNum: pageNum, products: order.map(function (id) { return map[id]; }) };
+    }
     var stack = [{ value: payload, depth: 0, productContext: false, blocked: false }];
     var nodes = 0;
     while (stack.length && nodes < MAX_NODES) {
